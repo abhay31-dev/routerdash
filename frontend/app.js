@@ -7,6 +7,7 @@ const EC2_BASE    = '';   // same origin
 const CONFIRM_DELAY = 30000;
 const LS_KEY      = 'routerdash_creds';
 const LS_CONFIRMED = 'routerdash_confirmed';
+const LS_TRUSTED  = 'routerdash_trusted_hosts';
 
 const KNOWN_PATHS = [
   '/api/deviceinfo','/api/wandev/optical','/api/wans/',
@@ -66,7 +67,167 @@ const screen = id => {
   $('btn-logout').addEventListener('click', onLogout);
   $('btn-confirm-yes').addEventListener('click', onConfirmYes);
   $('btn-confirm-close').addEventListener('click', () => { $('confirm-popup').style.display='none'; });
+
+  // Cert trust modal buttons
+  $('btn-open-trust').addEventListener('click', openTrustPopup);
+  $('btn-trust-done').addEventListener('click', onTrustDone);
+  $('btn-trust-cancel').addEventListener('click', hideCertModal);
 })();
+
+// ── Certificate Trust Flow ────────────────────────────────────────────────────
+let _trustPopup = null;
+let _trustPollInterval = null;
+let _trustResolve = null;
+
+function getTrustedHosts() {
+  try { return JSON.parse(localStorage.getItem(LS_TRUSTED) || '[]'); } catch { return []; }
+}
+
+function markHostTrusted(host) {
+  const hosts = getTrustedHosts();
+  if (!hosts.includes(host)) {
+    hosts.push(host);
+    localStorage.setItem(LS_TRUSTED, JSON.stringify(hosts));
+  }
+}
+
+function isHostTrusted(host) {
+  return getTrustedHosts().includes(host);
+}
+
+/**
+ * Returns true if we can fetch the router without a cert error.
+ * Does a quick HEAD/GET to a safe path and checks if it fails with a network error.
+ */
+async function canReachRouter(base) {
+  try {
+    const r = await fetch(base + '/api/deviceinfo', {
+      method: 'GET',
+      credentials: 'include',
+      signal: AbortSignal.timeout(4000),
+    });
+    // Any HTTP response (even 401) means the cert is trusted
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function showCertModal(base) {
+  $('cert-modal-host').textContent = base;
+  $('btn-open-trust').dataset.base = base;
+  $('cert-modal').style.display = 'flex';
+  setCertStep(1);
+}
+
+function hideCertModal() {
+  $('cert-modal').style.display = 'none';
+  stopTrustPoll();
+  if (_trustPopup && !_trustPopup.closed) {
+    try { _trustPopup.close(); } catch {}
+  }
+  _trustPopup = null;
+  if (_trustResolve) { _trustResolve(false); _trustResolve = null; }
+}
+
+function setCertStep(step) {
+  // step 1 = instructions, step 2 = waiting for popup, step 3 = detected/done
+  $('cert-step-1').style.display = step === 1 ? 'block' : 'none';
+  $('cert-step-2').style.display = step === 2 ? 'block' : 'none';
+  $('cert-step-3').style.display = step === 3 ? 'block' : 'none';
+}
+
+function openTrustPopup() {
+  const base = $('btn-open-trust').dataset.base;
+  const features = 'width=700,height=500,toolbar=1,menubar=0,location=1,scrollbars=1';
+  _trustPopup = window.open(base + '/', 'routerCertTrust', features);
+
+  if (!_trustPopup) {
+    // Popup was blocked by browser
+    showErr('Popup was blocked. Please allow popups for this site and try again.');
+    hideCertModal();
+    return;
+  }
+
+  setCertStep(2);
+  startTrustPoll(base);
+}
+
+function startTrustPoll(base) {
+  stopTrustPoll();
+  let attempts = 0;
+  const maxAttempts = 60; // 60 × 2s = 2 min timeout
+
+  _trustPollInterval = setInterval(async () => {
+    attempts++;
+
+    // If user closed the popup manually
+    if (_trustPopup && _trustPopup.closed) {
+      stopTrustPoll();
+      // Test if cert is now trusted
+      const trusted = await canReachRouter(base);
+      if (trusted) {
+        onCertTrusted(base);
+      } else {
+        // They closed it without trusting — let them retry
+        setCertStep(1);
+        $('cert-hint').textContent = "Didn't work? Make sure you clicked Advanced → Proceed before closing.";
+        $('cert-hint').style.display = 'block';
+      }
+      return;
+    }
+
+    // Periodically probe even while popup is open
+    if (attempts % 3 === 0) {
+      const trusted = await canReachRouter(base);
+      if (trusted) {
+        stopTrustPoll();
+        try { if (_trustPopup && !_trustPopup.closed) _trustPopup.close(); } catch {}
+        onCertTrusted(base);
+        return;
+      }
+    }
+
+    // Hard timeout
+    if (attempts >= maxAttempts) {
+      stopTrustPoll();
+      setCertStep(1);
+      $('cert-hint').textContent = 'Timed out. Please try again.';
+      $('cert-hint').style.display = 'block';
+    }
+  }, 2000);
+}
+
+function stopTrustPoll() {
+  if (_trustPollInterval) { clearInterval(_trustPollInterval); _trustPollInterval = null; }
+}
+
+function onCertTrusted(base) {
+  markHostTrusted(base);
+  setCertStep(3);
+  // Auto-continue after 1.5s
+  setTimeout(() => {
+    hideCertModal();
+    // Resume the connect flow
+    proceedWithLogin();
+  }, 1500);
+}
+
+// "I've done it" manual button — for edge cases where auto-detect didn't fire
+async function onTrustDone() {
+  const base = S.base;
+  stopTrustPoll();
+  try { if (_trustPopup && !_trustPopup.closed) _trustPopup.close(); } catch {}
+
+  const trusted = await canReachRouter(base);
+  if (trusted) {
+    onCertTrusted(base);
+  } else {
+    $('cert-hint').textContent = "Still can't reach the router. Make sure you clicked Proceed in the popup.";
+    $('cert-hint').style.display = 'block';
+    setCertStep(1);
+  }
+}
 
 // ── Connect ───────────────────────────────────────────────────────────────────
 async function onConnect() {
@@ -76,8 +237,30 @@ async function onConnect() {
   if (!ip || !user || !pass) return showErr('Please fill all fields.');
 
   S.base = `https://${ip}`;
-  S.user = user; S.pass = pass;
+  S.user = user;
+  S.pass = pass;
 
+  const btn = $('btn-connect');
+  btn.disabled = true;
+  btn.textContent = 'Connecting…';
+  hideErr();
+
+  // If we've never successfully connected to this host before,
+  // check reachability first to catch cert issues early.
+  if (!isHostTrusted(S.base)) {
+    const reachable = await canReachRouter(S.base);
+    if (!reachable) {
+      btn.disabled = false;
+      btn.textContent = 'Connect to Router';
+      showCertModal(S.base);
+      return;
+    }
+  }
+
+  await proceedWithLogin();
+}
+
+async function proceedWithLogin() {
   const btn = $('btn-connect');
   btn.disabled = true;
   btn.textContent = 'Connecting…';
@@ -88,14 +271,15 @@ async function onConnect() {
       method: 'PUT',
       headers: {'Content-Type':'application/json'},
       credentials: 'include',
-      body: JSON.stringify({login: user, password: pass, logout: false}),
+      body: JSON.stringify({login: S.user, password: S.pass, logout: false}),
     });
     if (!r.ok) throw new Error(`http_${r.status}`);
     const d = await r.json();
     S.session = d.sessionToken || '';
     if (!S.session) throw new Error('Login succeeded but no session token returned.');
 
-    localStorage.setItem(LS_KEY, JSON.stringify({base: S.base, user, pass}));
+    localStorage.setItem(LS_KEY, JSON.stringify({base: S.base, user: S.user, pass: S.pass}));
+    markHostTrusted(S.base);
 
     const info = await routerGet('/api/deviceinfo');
     if (info && info.model) {
@@ -109,13 +293,13 @@ async function onConnect() {
   } catch(e) {
     const msg = e.message || '';
 
-    // TypeError: Failed to fetch  →  almost always an untrusted SSL cert
     if (msg.toLowerCase().includes('fetch') || msg.toLowerCase().includes('network') || msg === 'Failed to fetch') {
-      showCertErr(S.base);
+      // Network error after we thought cert was trusted — show cert modal again
+      showCertModal(S.base);
     } else if (msg.includes('http_401') || msg.includes('http_403')) {
       showErr('Wrong username or password. Please check your credentials.');
     } else if (msg.includes('http_')) {
-      showErr(`Router returned an unexpected response. Check the IP address is correct.`);
+      showErr('Router returned an unexpected response. Check the IP address is correct.');
     } else {
       showErr(msg || 'Connection failed.');
     }
@@ -133,34 +317,10 @@ function showErr(msg) {
 
 function hideErr() { $('setup-err').style.display = 'none'; }
 
-function showCertErr(base) {
-  // Render a rich, actionable SSL error with a direct link to the router
-  const e = $('setup-err');
-  e.innerHTML = `
-    <strong>🔒 Browser blocked the connection</strong><br/><br/>
-    Your browser doesn't trust the router's SSL certificate yet.
-    This is a one-time fix:<br/><br/>
-    <ol style="margin:0.5rem 0 0.5rem 1.2rem;line-height:2">
-      <li>
-        <a href="${base}" target="_blank" rel="noopener"
-           style="color:#1d4ed8;font-weight:600">
-          Open ${base} in a new tab ↗
-        </a>
-      </li>
-      <li>Click <strong>Advanced</strong> → <strong>Proceed to ${base.replace('https://','')}</strong></li>
-      <li>Come back here and click <strong>Connect to Router</strong> again</li>
-    </ol>
-    <span style="font-size:0.78rem;color:#64748b">
-      You only need to do this once per browser/device.
-    </span>`;
-  e.style.display = 'block';
-}
-
 // ── Discovery ─────────────────────────────────────────────────────────────────
 async function runDiscovery() {
   setDisc('Checking community database…', 0);
 
-  // 1. Check community DB for verified endpoints
   if (S.model) {
     try {
       const res = await fetch(`${EC2_BASE}/api/map/${encodeURIComponent(S.model)}?firmware=${encodeURIComponent(S.firmware)}`);
@@ -176,16 +336,13 @@ async function runDiscovery() {
     } catch {}
   }
 
-  // 2. Full local discovery
   setDisc('No community data yet — scanning your router…', 5);
   $('router-link').href = S.base;
 
   const found = [];
   const total = KNOWN_PATHS.length;
   let checked = 0;
-  let guideShown = false;
 
-  // Parallel batches of 4
   const batches = [];
   for (let i = 0; i < KNOWN_PATHS.length; i += 4)
     batches.push(KNOWN_PATHS.slice(i, i+4));
@@ -206,10 +363,8 @@ async function runDiscovery() {
   setDisc('Discovery complete', 100);
 
   if (found.length === 0) {
-    // Show manual guide
     $('guide-box').style.display = 'block';
     $('disc-subtitle').textContent = "We couldn't auto-detect your router's API. Follow the steps below — we'll detect APIs in the background as you browse your router.";
-    // Keep polling in background
     startBackgroundProbe(60000, launchDashboard);
     return;
   }
@@ -224,7 +379,6 @@ function isUseful(data) {
   if (!data || typeof data !== 'object') return false;
   const str = JSON.stringify(data);
   if (str === '{}' || str === '[]' || str.length < 10) return false;
-  // Must have at least one non-boolean, non-null value
   const vals = Object.values(Array.isArray(data) ? data[0] || {} : data);
   return vals.some(v => v !== null && v !== false && v !== true && v !== '');
 }
@@ -258,7 +412,6 @@ function launchDashboard() {
   set('tb-model', S.model || 'RouterDash');
   set('popup-model', S.model || 'your router');
 
-  // Confirmation popup after delay
   S.confirmed = localStorage.getItem(LS_CONFIRMED + '_' + S.model) === '1';
   if (!S.confirmed) {
     setTimeout(() => { $('confirm-popup').style.display = 'block'; }, CONFIRM_DELAY);
@@ -270,7 +423,6 @@ function launchDashboard() {
 
 // ── Refresh ───────────────────────────────────────────────────────────────────
 async function refresh() {
-  // Always fetch these core endpoints
   const core = [
     '/api/deviceinfo', '/api/wandev/optical', '/api/wans/',
     '/api/wans/1/ipaddrs/1', '/api/wans/1/ip6addrs/1',
@@ -279,7 +431,6 @@ async function refresh() {
     '/api/landev/wifiradios/2/ssids/',
   ];
 
-  // Also fetch any extra discovered paths not in core
   const extra = S.working.filter(p => !core.includes(p));
   const all   = [...new Set([...core, ...extra])];
 
@@ -289,7 +440,6 @@ async function refresh() {
 
   const now = Date.now();
 
-  // ── Device info ────────────────────────────────────────────────────────────
   const di = data['/api/deviceinfo'];
   if (di) {
     const cpu = di.cpuUsage ?? null;
@@ -304,7 +454,6 @@ async function refresh() {
     set('cv-mem', mem != null ? mem + '%' : null);
   }
 
-  // ── Optical ────────────────────────────────────────────────────────────────
   const op = data['/api/wandev/optical'];
   if (op) {
     const temp = parseFloat(op.temperature);
@@ -317,7 +466,6 @@ async function refresh() {
     if (!isNaN(rxs)) { push(S.hist.opt, rxs); set('cv-opt', rxs + ' dBm'); }
   }
 
-  // ── WAN throughput ─────────────────────────────────────────────────────────
   const wans = data['/api/wans/'];
   if (Array.isArray(wans)) {
     const w1 = wans.find(w => w.id === 1);
@@ -331,7 +479,6 @@ async function refresh() {
     if (w1) { S.prevRx=w1.rxBytes; S.prevTx=w1.txBytes; S.prevTs=now; }
   }
 
-  // ── WAN IP ────────────────────────────────────────────────────────────────
   const w1ip = data['/api/wans/1/ipaddrs/1'];
   if (w1ip) {
     set('i-wanip', w1ip.currentIP   || null);
@@ -340,15 +487,12 @@ async function refresh() {
     updateWanPill((w1ip.IPStatus || '').toLowerCase());
   }
 
-  // ── IPv6 ──────────────────────────────────────────────────────────────────
   const w1ip6 = data['/api/wans/1/ip6addrs/1'];
   if (w1ip6) set('i-ipv6', w1ip6.currentIP6 || null);
 
-  // ── LAN IP ────────────────────────────────────────────────────────────────
   const lan1 = data['/api/lans/1/ipaddrs/1'];
   if (lan1) set('i-lanip', lan1.address || null);
 
-  // ── Radios ────────────────────────────────────────────────────────────────
   const radios = data['/api/landev/wifiradios'];
   if (Array.isArray(radios)) {
     const r1 = radios.find(r=>r.id===1), r2 = radios.find(r=>r.id===2);
@@ -356,7 +500,6 @@ async function refresh() {
     if (r2) { set('m-ch5',  'Ch ' + r2.channelInUse); set('m-std5',  (r2.standard||'').toUpperCase() + ' · ' + (r2.bandWidth||'')); }
   }
 
-  // ── Hosts ─────────────────────────────────────────────────────────────────
   const hosts = data['/api/lans/1/hosts/'];
   if (Array.isArray(hosts)) {
     const online = hosts.filter(h=>h.status==='Online');
@@ -368,10 +511,7 @@ async function refresh() {
     renderDevices(hosts);
   }
 
-  // ── Alerts ────────────────────────────────────────────────────────────────
   buildAlerts(di, op);
-
-  // ── Sparklines ────────────────────────────────────────────────────────────
   drawSpark('sk-cpu', S.hist.cpu, SPARK_COLORS.cpu);
   drawSpark('sk-mem', S.hist.mem, SPARK_COLORS.mem);
   drawSpark('sk-dl',  S.hist.dl,  SPARK_COLORS.dl);

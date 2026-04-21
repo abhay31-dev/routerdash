@@ -35,6 +35,57 @@ html,body{background:var(--bg);color:var(--text);font-family:var(--sans);font-si
 .btn:disabled{background:#94a3b8;cursor:not-allowed}
 .err-msg{margin-top:.8rem;padding:.85rem 1.1rem;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;color:#7f1d1d;font-size:.85rem;display:none;line-height:1.6}
 
+/* ── Cert Trust Modal ──────────────────────────────────────────────────────── */
+#cert-modal{
+  position:fixed;inset:0;background:rgba(15,23,42,.55);backdrop-filter:blur(4px);
+  display:none;align-items:center;justify-content:center;z-index:1000;padding:1.5rem;
+}
+.cert-card{
+  width:100%;max-width:460px;background:var(--surface);border:1px solid var(--border);
+  border-radius:18px;padding:2rem;box-shadow:0 16px 48px rgba(15,23,42,.18);
+  animation:certSlideIn .22s ease;
+}
+@keyframes certSlideIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+.cert-card .cert-icon{font-size:2rem;margin-bottom:.75rem}
+.cert-card h2{font-size:1.1rem;font-weight:700;margin-bottom:.35rem}
+.cert-card .cert-host{font-family:var(--mono);font-size:.82rem;color:var(--muted);margin-bottom:1.1rem;word-break:break-all}
+.cert-steps{counter-reset:step;margin-bottom:1.25rem}
+.cert-step-item{display:flex;gap:.75rem;align-items:flex-start;margin-bottom:.65rem;font-size:.875rem;color:var(--text);line-height:1.5}
+.cert-step-num{
+  width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;
+  font-size:.72rem;font-weight:700;display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;margin-top:.1rem;
+}
+.btn-trust-open{
+  width:100%;padding:.8rem;background:var(--accent);border:none;border-radius:10px;
+  color:#fff;font-family:var(--sans);font-size:.95rem;font-weight:600;cursor:pointer;
+  transition:background .2s;margin-bottom:.6rem;display:flex;align-items:center;justify-content:center;gap:.5rem;
+}
+.btn-trust-open:hover{background:#2563eb}
+.cert-waiting{text-align:center;padding:.75rem 0}
+.cert-waiting .spinner{
+  width:28px;height:28px;border:3px solid #e2e8f0;border-top-color:var(--accent);
+  border-radius:50%;animation:spin .7s linear infinite;margin:0 auto .6rem;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.cert-waiting p{font-size:.85rem;color:var(--muted);margin-bottom:.75rem}
+.btn-trust-done{
+  padding:.5rem 1.1rem;background:var(--bg);border:1px solid var(--border);
+  border-radius:8px;font-size:.82rem;cursor:pointer;font-family:var(--sans);color:var(--muted);
+  transition:border-color .2s,color .2s;
+}
+.btn-trust-done:hover{border-color:var(--accent);color:var(--accent)}
+.cert-success{text-align:center;padding:.5rem 0}
+.cert-success .success-icon{font-size:2.5rem;margin-bottom:.5rem}
+.cert-success p{font-size:.9rem;color:var(--green);font-weight:600}
+.cert-footer{display:flex;align-items:center;justify-content:space-between;margin-top:.75rem;gap:.5rem}
+.btn-trust-cancel{
+  background:none;border:none;font-size:.8rem;color:var(--muted);cursor:pointer;
+  font-family:var(--sans);padding:.25rem;
+}
+.btn-trust-cancel:hover{color:var(--text)}
+.cert-hint{font-size:.78rem;color:var(--amber);margin-top:.5rem;display:none;line-height:1.5}
+
 /* discovery screen */
 #discovery-screen{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2rem;background:var(--bg);text-align:center}
 #discovery-screen.active{display:flex}
@@ -149,6 +200,59 @@ canvas.spark{width:100%;height:60px;display:block}
       </div>
       <button class="btn" id="btn-connect">Connect to Router</button>
       <div class="err-msg" id="setup-err"></div>
+    </div>
+  </div>
+
+  <!-- CERT TRUST MODAL -->
+  <div id="cert-modal">
+    <div class="cert-card">
+      <div class="cert-icon">🔒</div>
+      <h2>One-time certificate trust</h2>
+      <div class="cert-host" id="cert-modal-host"></div>
+
+      <!-- Step 1: Instructions + open button -->
+      <div id="cert-step-1">
+        <div class="cert-steps">
+          <div class="cert-step-item">
+            <div class="cert-step-num">1</div>
+            <div>Click the button below — a small window will open pointing to your router.</div>
+          </div>
+          <div class="cert-step-item">
+            <div class="cert-step-num">2</div>
+            <div>In that window, click <strong>Advanced</strong> → <strong>Proceed to [IP]</strong>.</div>
+          </div>
+          <div class="cert-step-item">
+            <div class="cert-step-num">3</div>
+            <div>Close the window — RouterDash will continue automatically.</div>
+          </div>
+        </div>
+        <button class="btn-trust-open" id="btn-open-trust">
+          <span>🔓</span> Open Router Trust Window
+        </button>
+        <div class="cert-hint" id="cert-hint"></div>
+      </div>
+
+      <!-- Step 2: Waiting / polling -->
+      <div id="cert-step-2" style="display:none">
+        <div class="cert-waiting">
+          <div class="spinner"></div>
+          <p>Waiting for you to accept the certificate in the popup window…</p>
+          <button class="btn-trust-done" id="btn-trust-done">I've done it — continue →</button>
+        </div>
+      </div>
+
+      <!-- Step 3: Success -->
+      <div id="cert-step-3" style="display:none">
+        <div class="cert-success">
+          <div class="success-icon">✅</div>
+          <p>Certificate trusted! Connecting…</p>
+        </div>
+      </div>
+
+      <div class="cert-footer">
+        <button class="btn-trust-cancel" id="btn-trust-cancel">✕ Cancel</button>
+        <span style="font-size:.72rem;color:var(--muted)">You only need to do this once per browser</span>
+      </div>
     </div>
   </div>
 
