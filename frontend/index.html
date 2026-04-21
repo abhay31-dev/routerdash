@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="theme-color" content="#0f172a"/>
+<title>RouterDash</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+:root{--bg:#f8fafc;--surface:#fff;--border:#e2e8f0;--text:#0f172a;--muted:#64748b;--accent:#3b82f6;--green:#16a34a;--red:#dc2626;--amber:#d97706;--mono:'IBM Plex Mono',monospace;--sans:'IBM Plex Sans',sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:16px;min-height:100vh}
+#app{min-height:100vh}
+
+/* screens */
+.screen{display:none;min-height:100vh}
+.screen.active{display:block}
+
+/* setup screen */
+#setup-screen{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2rem;background:var(--bg)}
+#setup-screen.active{display:flex}
+.setup-card{width:100%;max-width:480px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:2rem;box-shadow:0 4px 24px rgba(15,23,42,.08)}
+.setup-card h1{font-size:1.5rem;font-weight:700;color:var(--text);margin-bottom:.25rem}
+.setup-card .sub{font-size:.9rem;color:var(--muted);margin-bottom:1.5rem}
+.field{margin-bottom:1rem}
+.field label{display:block;font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:.4rem}
+.field input{width:100%;padding:.7rem 1rem;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--mono);font-size:.95rem;outline:none;transition:border-color .2s}
+.field input:focus{border-color:var(--accent)}
+.trust-note{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:.9rem 1.1rem;font-size:.82rem;color:#166534;margin-bottom:1.2rem;line-height:1.6}
+.trust-note strong{display:block;margin-bottom:.2rem;font-size:.85rem}
+.btn{width:100%;padding:.85rem;background:var(--accent);border:none;border-radius:10px;color:#fff;font-family:var(--sans);font-size:1rem;font-weight:600;cursor:pointer;transition:background .2s}
+.btn:hover{background:#2563eb}
+.btn:disabled{background:#94a3b8;cursor:not-allowed}
+.err-msg{margin-top:.8rem;padding:.7rem 1rem;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;color:var(--red);font-size:.83rem;display:none}
+
+/* discovery screen */
+#discovery-screen{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2rem;background:var(--bg);text-align:center}
+#discovery-screen.active{display:flex}
+.disc-card{width:100%;max-width:480px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:2rem;box-shadow:0 4px 24px rgba(15,23,42,.08)}
+.disc-card h2{font-size:1.15rem;font-weight:700;margin-bottom:.4rem}
+.disc-card p{font-size:.88rem;color:var(--muted);margin-bottom:1.5rem;line-height:1.6}
+.progress-bar-wrap{background:#e2e8f0;border-radius:99px;height:8px;overflow:hidden;margin-bottom:1rem}
+.progress-bar{height:100%;background:var(--accent);border-radius:99px;transition:width .4s ease;width:0%}
+#disc-status{font-family:var(--mono);font-size:.78rem;color:var(--muted);margin-bottom:1rem;min-height:1.2rem}
+#disc-found{font-size:.85rem;color:var(--green);font-weight:600;margin-bottom:1rem}
+.guide-box{background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:1rem 1.2rem;text-align:left;margin-top:1rem;display:none}
+.guide-box h3{font-size:.9rem;font-weight:700;color:#1e40af;margin-bottom:.5rem}
+.guide-box ol{padding-left:1.2rem;font-size:.83rem;color:#1e40af;line-height:2}
+.guide-box a{color:#1d4ed8;font-weight:600}
+
+/* dashboard screen */
+#dashboard-screen{background:var(--bg);padding-bottom:3rem}
+#dashboard-screen.active{display:block}
+.topbar{background:var(--text);padding:1rem 1.5rem;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:50}
+.topbar h1{font-size:1rem;font-weight:700;color:#f8fafc;letter-spacing:-.01em}
+.topbar-right{display:flex;align-items:center;gap:.75rem}
+.wan-pill{display:flex;align-items:center;gap:.35rem;padding:.3rem .8rem;border-radius:99px;font-size:.72rem;font-weight:700;font-family:var(--mono)}
+.wan-pill .dot{width:7px;height:7px;border-radius:50%}
+.pill-up{background:rgba(22,163,74,.15);color:#16a34a;border:1px solid rgba(22,163,74,.3)}
+.pill-up .dot{background:#16a34a;animation:blink 2s infinite}
+.pill-down{background:rgba(220,38,38,.15);color:#dc2626;border:1px solid rgba(220,38,38,.3)}
+.pill-down .dot{background:#dc2626}
+.pill-na{background:rgba(100,116,139,.15);color:#94a3b8;border:1px solid rgba(100,116,139,.2)}
+.pill-na .dot{background:#94a3b8}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+#btn-logout{background:none;border:1px solid rgba(248,250,252,.2);border-radius:6px;color:#94a3b8;font-size:.72rem;padding:.25rem .6rem;cursor:pointer;font-family:var(--sans)}
+#btn-logout:hover{color:#f8fafc}
+
+.dash-content{padding:1.25rem 1.5rem 0}
+.section-title{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:.75rem;margin-top:1.25rem;padding-bottom:.4rem;border-bottom:2px solid var(--border)}
+.metric-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:.65rem;margin-bottom:.5rem}
+.metric-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:1.1rem 1.25rem;border-left:3px solid var(--card-color,var(--accent))}
+.metric-label{font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:.3rem}
+.metric-value{font-family:var(--mono);font-size:1.5rem;font-weight:500;color:var(--text);line-height:1.2}
+.metric-value.warn{color:var(--amber)}
+.metric-value.crit{color:var(--red)}
+.metric-value.good{color:var(--green)}
+.metric-sub{font-size:.7rem;color:var(--muted);margin-top:.15rem;font-family:var(--mono)}
+
+.chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:.65rem}
+.chart-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:1rem 1.1rem}
+.chart-header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:.5rem}
+.chart-title{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.chart-cur{font-family:var(--mono);font-size:.85rem;font-weight:500;color:var(--text)}
+canvas.spark{width:100%;height:60px;display:block}
+
+.info-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.55rem}
+.info-cell{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:.75rem 1rem}
+.info-label{font-size:.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:.25rem}
+.info-val{font-family:var(--mono);font-size:.85rem;color:var(--text);word-break:break-all}
+
+.device-list{display:flex;flex-direction:column;gap:.45rem}
+.device-row{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:.7rem 1rem;display:flex;align-items:center;gap:.75rem}
+.dev-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.dev-dot.on{background:#16a34a;box-shadow:0 0 6px #16a34a}
+.dev-dot.off{background:#cbd5e1}
+.dev-info{flex:1;min-width:0}
+.dev-name{font-size:.88rem;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dev-ip{font-family:var(--mono);font-size:.72rem;color:var(--muted)}
+.dev-meta{display:flex;flex-direction:column;align-items:flex-end;gap:.2rem;flex-shrink:0}
+.band{font-size:.64rem;font-weight:700;padding:2px 8px;border-radius:99px;font-family:var(--mono)}
+.band-24{background:#eff6ff;color:#1d4ed8}
+.band-5g{background:#fdf4ff;color:#7e22ce}
+.sig{font-family:var(--mono);font-size:.66rem;color:var(--muted)}
+
+.alert-strip{margin:.75rem 1.5rem 0;padding:.7rem 1rem;border-radius:10px;font-size:.85rem;font-weight:500;display:none}
+.strip-warn{background:#fffbeb;border:1px solid #fde68a;color:#92400e;display:block}
+.strip-ok{background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;display:block}
+
+/* confirmation popup */
+#confirm-popup{position:fixed;right:1.5rem;top:50%;transform:translateY(-50%);width:280px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.2rem;box-shadow:0 8px 32px rgba(15,23,42,.14);z-index:200;display:none}
+#confirm-popup h3{font-size:.95rem;font-weight:700;margin-bottom:.4rem}
+#confirm-popup p{font-size:.8rem;color:var(--muted);line-height:1.5;margin-bottom:1rem}
+.popup-btns{display:flex;gap:.5rem}
+.btn-confirm{flex:1;padding:.6rem;background:var(--accent);border:none;border-radius:8px;color:#fff;font-size:.85rem;font-weight:600;cursor:pointer;font-family:var(--sans)}
+.btn-confirm:hover{background:#2563eb}
+.btn-close-popup{flex-shrink:0;padding:.6rem .75rem;background:var(--bg);border:1px solid var(--border);border-radius:8px;font-size:.85rem;cursor:pointer;font-family:var(--sans);color:var(--muted)}
+.already-confirmed{font-size:.75rem;color:var(--green);text-align:center;margin-top:.5rem;display:none}
+
+#ts-footer{text-align:right;padding:.75rem 1.5rem 0;font-family:var(--mono);font-size:.7rem;color:var(--muted)}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- SETUP -->
+  <div id="setup-screen" class="screen active">
+    <div class="setup-card">
+      <h1>📡 RouterDash</h1>
+      <p class="sub">Live router monitoring — no account needed</p>
+      <div class="trust-note">
+        <strong>🔒 Your credentials never leave your browser</strong>
+        This app runs on the internet but your router login details are stored only
+        on this device. We cannot see your local network, your IP, or your password.
+      </div>
+      <div class="field">
+        <label>Router IP Address</label>
+        <input id="inp-ip" type="text" value="192.168.1.1" spellcheck="false" autocomplete="off"/>
+      </div>
+      <div class="field">
+        <label>Username</label>
+        <input id="inp-user" type="text" value="admin" autocomplete="off"/>
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input id="inp-pass" type="password" value="admin"/>
+      </div>
+      <button class="btn" id="btn-connect">Connect to Router</button>
+      <div class="err-msg" id="setup-err"></div>
+    </div>
+  </div>
+
+  <!-- DISCOVERY -->
+  <div id="discovery-screen" class="screen">
+    <div class="disc-card">
+      <h2>🔍 Detecting your router</h2>
+      <p id="disc-subtitle">Checking community database for your router model, then scanning available data sources…</p>
+      <div class="progress-bar-wrap"><div class="progress-bar" id="disc-progress"></div></div>
+      <div id="disc-status">Starting…</div>
+      <div id="disc-found"></div>
+      <div class="guide-box" id="guide-box">
+        <h3>Help us detect your router's API</h3>
+        <ol>
+          <li>Open <a id="router-link" href="#" target="_blank">your router page</a> in a new tab</li>
+          <li>Log in with your credentials</li>
+          <li>Click through: <strong>Status → WAN → LAN → WiFi → Advanced</strong></li>
+          <li>Come back here — we'll detect APIs automatically as you browse</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div id="dashboard-screen" class="screen">
+    <div class="topbar">
+      <h1>📡 <span id="tb-model">RouterDash</span></h1>
+      <div class="topbar-right">
+        <div class="wan-pill pill-na" id="wan-pill">
+          <div class="dot"></div>
+          <span id="wan-pill-txt">—</span>
+        </div>
+        <button id="btn-logout">Logout</button>
+      </div>
+    </div>
+
+    <div class="alert-strip" id="alert-strip"></div>
+
+    <div class="dash-content">
+
+      <div class="section-title">Performance</div>
+      <div class="metric-grid">
+        <div class="metric-card" style="--card-color:#3b82f6">
+          <div class="metric-label">CPU Usage</div>
+          <div class="metric-value" id="m-cpu">—</div>
+          <div class="metric-sub">percent</div>
+        </div>
+        <div class="metric-card" style="--card-color:#8b5cf6">
+          <div class="metric-label">Memory Used</div>
+          <div class="metric-value" id="m-mem">—</div>
+          <div class="metric-sub">percent</div>
+        </div>
+        <div class="metric-card" style="--card-color:#06b6d4">
+          <div class="metric-label">Download</div>
+          <div class="metric-value" id="m-dl">—</div>
+          <div class="metric-sub">Mbps</div>
+        </div>
+        <div class="metric-card" style="--card-color:#f59e0b">
+          <div class="metric-label">Upload</div>
+          <div class="metric-value" id="m-ul">—</div>
+          <div class="metric-sub">Mbps</div>
+        </div>
+        <div class="metric-card" style="--card-color:#10b981">
+          <div class="metric-label">Devices Online</div>
+          <div class="metric-value" id="m-devices">—</div>
+          <div class="metric-sub" id="m-devices-sub">of — total</div>
+        </div>
+        <div class="metric-card" style="--card-color:#f43f5e">
+          <div class="metric-label">Uptime</div>
+          <div class="metric-value" id="m-uptime" style="font-size:1rem">—</div>
+        </div>
+      </div>
+
+      <div class="section-title">5-Minute Trends</div>
+      <div class="chart-grid">
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title">CPU %</span>
+            <span class="chart-cur" id="cv-cpu">—</span>
+          </div>
+          <canvas class="spark" id="sk-cpu"></canvas>
+        </div>
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title">Memory %</span>
+            <span class="chart-cur" id="cv-mem">—</span>
+          </div>
+          <canvas class="spark" id="sk-mem"></canvas>
+        </div>
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title">Download Mbps</span>
+            <span class="chart-cur" id="cv-dl">—</span>
+          </div>
+          <canvas class="spark" id="sk-dl"></canvas>
+        </div>
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title">RX Signal dBm</span>
+            <span class="chart-cur" id="cv-opt">—</span>
+          </div>
+          <canvas class="spark" id="sk-opt"></canvas>
+        </div>
+      </div>
+
+      <div class="section-title">Fiber · Optical · PON</div>
+      <div class="metric-grid">
+        <div class="metric-card" style="--card-color:#ef4444">
+          <div class="metric-label">Temperature</div>
+          <div class="metric-value" id="m-temp">—</div>
+          <div class="metric-sub">°C</div>
+        </div>
+        <div class="metric-card" style="--card-color:#ec4899">
+          <div class="metric-label">RX Signal</div>
+          <div class="metric-value" id="m-rxsig">—</div>
+          <div class="metric-sub">dBm</div>
+        </div>
+        <div class="metric-card" style="--card-color:#a855f7">
+          <div class="metric-label">TX Signal</div>
+          <div class="metric-value" id="m-txsig">—</div>
+          <div class="metric-sub">dBm</div>
+        </div>
+        <div class="metric-card" style="--card-color:#14b8a6">
+          <div class="metric-label">PON Status</div>
+          <div class="metric-value" id="m-pon" style="font-size:.95rem">—</div>
+        </div>
+      </div>
+
+      <div class="section-title">WiFi Radios</div>
+      <div class="metric-grid">
+        <div class="metric-card" style="--card-color:#3b82f6">
+          <div class="metric-label">2.4 GHz Channel</div>
+          <div class="metric-value" id="m-ch24">—</div>
+          <div class="metric-sub" id="m-std24">—</div>
+        </div>
+        <div class="metric-card" style="--card-color:#a855f7">
+          <div class="metric-label">5 GHz Channel</div>
+          <div class="metric-value" id="m-ch5">—</div>
+          <div class="metric-sub" id="m-std5">—</div>
+        </div>
+        <div class="metric-card" style="--card-color:#3b82f6">
+          <div class="metric-label">2.4G Clients</div>
+          <div class="metric-value" id="m-cl24">—</div>
+        </div>
+        <div class="metric-card" style="--card-color:#a855f7">
+          <div class="metric-label">5G Clients</div>
+          <div class="metric-value" id="m-cl5">—</div>
+        </div>
+      </div>
+
+      <div class="section-title">Connection Info</div>
+      <div class="info-grid">
+        <div class="info-cell"><div class="info-label">WAN IP</div><div class="info-val" id="i-wanip">—</div></div>
+        <div class="info-cell"><div class="info-label">Gateway</div><div class="info-val" id="i-gw">—</div></div>
+        <div class="info-cell"><div class="info-label">DNS</div><div class="info-val" id="i-dns">—</div></div>
+        <div class="info-cell"><div class="info-label">LAN IP</div><div class="info-val" id="i-lanip">—</div></div>
+        <div class="info-cell"><div class="info-label">IPv6</div><div class="info-val" id="i-ipv6">—</div></div>
+        <div class="info-cell"><div class="info-label">Firmware</div><div class="info-val" id="i-fw">—</div></div>
+      </div>
+
+      <div class="section-title">Connected Devices (<span id="online-cnt">0</span> online)</div>
+      <div class="device-list" id="device-list"></div>
+
+    </div>
+
+    <div id="ts-footer">—</div>
+  </div>
+
+  <!-- CONFIRMATION POPUP -->
+  <div id="confirm-popup">
+    <h3>Seeing live data? 🎉</h3>
+    <p>Tap confirm to help other <strong id="popup-model">—</strong> users skip setup entirely. We only save which API paths worked — nothing personal.</p>
+    <div class="popup-btns">
+      <button class="btn-confirm" id="btn-confirm-yes">✓ Confirm</button>
+      <button class="btn-close-popup" id="btn-confirm-close">✕</button>
+    </div>
+    <div class="already-confirmed" id="already-confirmed">✓ Thank you! Data submitted.</div>
+  </div>
+
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
