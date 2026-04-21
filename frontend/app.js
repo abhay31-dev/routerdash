@@ -164,8 +164,14 @@ function startTrustPoll(base) {
     // If user closed the popup manually
     if (_trustPopup && _trustPopup.closed) {
       stopTrustPoll();
-      // Test if cert is now trusted
-      const trusted = await canReachRouter(base);
+      // Retry canReachRouter a few times — browser may need a moment
+      // to register the cert exception after the popup closes
+      let trusted = false;
+      for (let i = 0; i < 5; i++) {
+        await sleep(700);
+        trusted = await canReachRouter(base);
+        if (trusted) break;
+      }
       if (trusted) {
         onCertTrusted(base);
       } else {
