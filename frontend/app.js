@@ -90,15 +90,13 @@ async function onConnect() {
       credentials: 'include',
       body: JSON.stringify({login: user, password: pass, logout: false}),
     });
-    if (!r.ok) throw new Error(`Router returned HTTP ${r.status}. Check IP and credentials.`);
+    if (!r.ok) throw new Error(`http_${r.status}`);
     const d = await r.json();
     S.session = d.sessionToken || '';
     if (!S.session) throw new Error('Login succeeded but no session token returned.');
 
-    // Save creds locally
     localStorage.setItem(LS_KEY, JSON.stringify({base: S.base, user, pass}));
 
-    // Get model first for community lookup
     const info = await routerGet('/api/deviceinfo');
     if (info && info.model) {
       S.model    = info.model;
@@ -109,15 +107,54 @@ async function onConnect() {
     runDiscovery();
 
   } catch(e) {
-    showErr(e.message || 'Connection failed. Make sure you have accepted the router SSL certificate at ' + S.base);
+    const msg = e.message || '';
+
+    // TypeError: Failed to fetch  →  almost always an untrusted SSL cert
+    if (msg.toLowerCase().includes('fetch') || msg.toLowerCase().includes('network') || msg === 'Failed to fetch') {
+      showCertErr(S.base);
+    } else if (msg.includes('http_401') || msg.includes('http_403')) {
+      showErr('Wrong username or password. Please check your credentials.');
+    } else if (msg.includes('http_')) {
+      showErr(`Router returned an unexpected response. Check the IP address is correct.`);
+    } else {
+      showErr(msg || 'Connection failed.');
+    }
   } finally {
     btn.disabled = false;
     btn.textContent = 'Connect to Router';
   }
 }
 
-function showErr(msg) { const e=$('setup-err'); e.textContent=msg; e.style.display='block'; }
-function hideErr()     { $('setup-err').style.display='none'; }
+function showErr(msg) {
+  const e = $('setup-err');
+  e.innerHTML = msg;
+  e.style.display = 'block';
+}
+
+function hideErr() { $('setup-err').style.display = 'none'; }
+
+function showCertErr(base) {
+  // Render a rich, actionable SSL error with a direct link to the router
+  const e = $('setup-err');
+  e.innerHTML = `
+    <strong>🔒 Browser blocked the connection</strong><br/><br/>
+    Your browser doesn't trust the router's SSL certificate yet.
+    This is a one-time fix:<br/><br/>
+    <ol style="margin:0.5rem 0 0.5rem 1.2rem;line-height:2">
+      <li>
+        <a href="${base}" target="_blank" rel="noopener"
+           style="color:#1d4ed8;font-weight:600">
+          Open ${base} in a new tab ↗
+        </a>
+      </li>
+      <li>Click <strong>Advanced</strong> → <strong>Proceed to ${base.replace('https://','')}</strong></li>
+      <li>Come back here and click <strong>Connect to Router</strong> again</li>
+    </ol>
+    <span style="font-size:0.78rem;color:#64748b">
+      You only need to do this once per browser/device.
+    </span>`;
+  e.style.display = 'block';
+}
 
 // ── Discovery ─────────────────────────────────────────────────────────────────
 async function runDiscovery() {
