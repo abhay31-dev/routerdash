@@ -100,15 +100,17 @@ function isHostTrusted(host) {
  * Does a quick HEAD/GET to a safe path and checks if it fails with a network error.
  */
 async function canReachRouter(base) {
+  console.log('[RouterDash] canReachRouter: probing', base);
   try {
     const r = await fetch(base + '/api/deviceinfo', {
       method: 'GET',
       credentials: 'include',
       signal: AbortSignal.timeout(4000),
     });
-    // Any HTTP response (even 401) means the cert is trusted
+    console.log('[RouterDash] canReachRouter: got HTTP', r.status, '→ cert trusted ✓');
     return true;
   } catch (e) {
+    console.warn('[RouterDash] canReachRouter: failed →', e.name, ':', e.message);
     return false;
   }
 }
@@ -154,12 +156,14 @@ function openTrustPopup() {
 }
 
 function startTrustPoll(base) {
+  console.log("[RouterDash] startTrustPoll: started for", base);
   stopTrustPoll();
   let attempts = 0;
   const maxAttempts = 60; // 60 × 2s = 2 min timeout
 
   _trustPollInterval = setInterval(async () => {
     attempts++;
+    console.log(`[RouterDash] poll tick #${attempts} popup.closed=${_trustPopup && _trustPopup.closed}`);
 
     // If user closed the popup manually
     if (_trustPopup && _trustPopup.closed) {
